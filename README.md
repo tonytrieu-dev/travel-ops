@@ -76,3 +76,6 @@ not require it. The frontend test command runs Node/jsdom component and API test
 browser E2E suite yet. The frontend is a standard Vite app under `frontend/`.
 
 For security scope and remaining findings, see [docs/ZERO_TRUST_FINDINGS.md](docs/ZERO_TRUST_FINDINGS.md).
+
+For the course report’s historical test results and their limits, see
+[docs/HISTORICAL_ZERO_TRUST_RESULTS.md](docs/HISTORICAL_ZERO_TRUST_RESULTS.md).
