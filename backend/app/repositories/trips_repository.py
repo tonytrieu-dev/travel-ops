@@ -7,7 +7,6 @@ taking an already-open session) so the two repositories read the same way.
 from collections import defaultdict
 from datetime import timedelta
 
-from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import col, select
 
