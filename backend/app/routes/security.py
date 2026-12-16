@@ -13,10 +13,9 @@ from app.schemas import (
     ComplianceAssessmentOut, ComplianceMonitoringOut,
     SecurityEventOut, SecurityEventQuery, SecurityIncidentOut,
 )
-from app.security_admission import authorize_route
+from app.security_admission import authorize_route, enforce_api_segment
 from app.security_evidence import get_security_event, get_security_events, get_security_incidents
 from app.security_identity import SecurityContext
-from app.security_segment import enforce_api_segment
 
 router = APIRouter(
     prefix="/api/security",

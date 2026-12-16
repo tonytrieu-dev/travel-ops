@@ -69,6 +69,22 @@ class FlightSearchService:
         self._session = session
         self._provider = provider
 
+    @staticmethod
+    def _cache_cutoff() -> datetime:
+        """The one freshness horizon for every cache read: results older than this are stale."""
+        return utcnow() - timedelta(minutes=FLIGHT_CACHE_TTL_MINUTES)
+
+    async def _persist_result_batch(
+        self, trip: TripRequest, results: list[FlightSearchResult]
+    ) -> None:
+        """Persist one batch of results and mark the trip searched, in one commit. Both the live
+        and cross-trip-cache paths write results the same way, so the add/status/commit lives
+        here once rather than being copied per path."""
+        self._session.add_all(results)
+        if results:
+            trip.status = TripStatus.FLIGHTS_SEARCHED
+        await self._session.commit()
+
     async def search(
         self,
         trip_id: int,
@@ -133,10 +149,7 @@ class FlightSearchService:
             for index, offer in enumerate(outcome.offers)
         ]
         if persist:
-            self._session.add_all(results)
-            if results:
-                trip.status = TripStatus.FLIGHTS_SEARCHED
-            await self._session.commit()
+            await self._persist_result_batch(trip, results)
         await self._log(
             trip, record_run,
             "ok" if outcome.unavailable_reason is None else "unavailable",
@@ -173,9 +186,7 @@ class FlightSearchService:
             for source_offer in cross_trip_offers
         ]
         trip = await self._lock_unchanged_trip(trip_id, searched_criteria)
-        self._session.add_all(results)
-        trip.status = TripStatus.FLIGHTS_SEARCHED
-        await self._session.commit()
+        await self._persist_result_batch(trip, results)
         await self._log(
             trip, record_run, "ok",
             f"{len(results)} offers (cached from an identical route/date search)",
@@ -195,7 +206,7 @@ class FlightSearchService:
         return trip
 
     async def _get_same_trip_cache(self, trip: TripRequest) -> list[FlightSearchResult]:
-        cutoff = utcnow() - timedelta(minutes=FLIGHT_CACHE_TTL_MINUTES)
+        cutoff = self._cache_cutoff()
         results = list(
             await self._session.scalars(
                 select(FlightSearchResult).where(
@@ -207,7 +218,7 @@ class FlightSearchService:
         return cheapest_first(_complete_flight_results(results, trip.return_date))
 
     async def _get_cross_trip_cache(self, trip: TripRequest) -> list[FlightSearchResult]:
-        cutoff = utcnow() - timedelta(minutes=FLIGHT_CACHE_TTL_MINUTES)
+        cutoff = self._cache_cutoff()
         source_trip_id = await self._session.scalar(
             select(FlightSearchResult.trip_request_id)
             .join(TripRequest, col(FlightSearchResult.trip_request_id) == col(TripRequest.id))

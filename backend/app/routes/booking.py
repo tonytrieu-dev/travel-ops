@@ -26,8 +26,8 @@ from app.security_admission import (
     admit_booking_route,
     admit_collection_route,
     admit_trip_route,
+    enforce_api_segment,
 )
-from app.security_segment import enforce_api_segment
 from app.request_context import correlation_id
 from app.security_identity import SecurityContext
 from app.dependencies import get_security_context

@@ -319,6 +319,11 @@ async def _verify_execution_principal(
     tenant_id: str,
     session_id: str,
 ) -> None:
+    # Import here, not at module top: security_admission imports BookingError from this module,
+    # so a top-level reverse import would cycle. Ownership and the role set both come from the
+    # one admission policy, so this execute-time re-check can't drift from what admission proved.
+    from app.security_admission import roles_allowed_to, trip_owned_by
+
     security_session = await session.scalar(
         select(SecuritySession)
         .where(col(SecuritySession.session_id) == session_id)
@@ -326,6 +331,10 @@ async def _verify_execution_principal(
     )
     user = await session.get(User, actor_user_id)
     trip = await session.get(TripRequest, booking.trip_request_id)
+    # Session freshness is re-checked HERE, under the FOR UPDATE lock, because the session can be
+    # revoked or expire in the gap between admission and this gated write; that is continuous
+    # verification, not duplicated policy. Tenant/owner and role, by contrast, defer to the one
+    # admission rule rather than being re-derived inline.
     if (
         security_session is None
         or user is None
@@ -337,9 +346,8 @@ async def _verify_execution_principal(
         or not security_session.mfa_verified
         or user.disabled
         or not user.mfa_enabled
-        or user.tenant_id != tenant_id
-        or user.role not in {"traveler", "admin"}
-        or trip.user_id != actor_user_id
+        or user.role not in roles_allowed_to("booking.execute")
+        or not trip_owned_by(trip, user, tenant_id=tenant_id, user_id=actor_user_id)
         or trip.user_id != booking.requested_by_user_id
     ):
         raise BookingError(

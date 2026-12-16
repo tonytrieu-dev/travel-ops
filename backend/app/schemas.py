@@ -1,10 +1,8 @@
 """API request/response models, the source of truth for HTTP validation and OpenAPI generation."""
 
-import re
-from datetime import UTC, date, datetime
+from datetime import UTC, datetime
 from enum import StrEnum
 from typing import Annotated, Any, Literal
-from zoneinfo import ZoneInfo
 
 from pydantic import (
     BaseModel,
@@ -18,32 +16,20 @@ from pydantic import (
 
 from app.models import ExecutionEventKind, ExecutionStepKind, FitnessLevel, TripStatus
 from app.state import BookingState
+from app.trip_rules import (
+    MAX_TRAVELER_AGE,
+    MIN_TRAVELER_AGE,
+    REQUIRED_TRIP_FIELDS,
+    validate_iata_code,
+    validate_traveler_age,
+    validate_trip_dates,
+)
 
 # Server timestamps are stored naive-UTC; serialize them with a +00:00 offset so a client doesn't
 # misread them as local time (which skewed the booking countdown by the viewer's UTC offset).
 UtcDatetime = Annotated[
     datetime, PlainSerializer(lambda value: value.replace(tzinfo=UTC).isoformat(), return_type=str)
 ]
-
-# Airport codes are 3-letter uppercase IATA codes, the same rule the flight-search service and the
-# frontend Questionnaire enforce, applied here so the API is never weaker than the client.
-_IATA_CODE_PATTERN = re.compile(r"^[A-Z]{3}$")
-
-# Traveler-age bounds mirror the frontend Questionnaire (min 0, max 130): the backend must not
-# accept an age the client would have rejected, or the two validation layers disagree.
-MIN_TRAVELER_AGE = 0
-MAX_TRAVELER_AGE = 130
-
-# Fields that must never be absent on a persisted trip; a PATCH may not clear any of them to null
-# (return_date stays legitimately nullable and is deliberately excluded).
-_REQUIRED_TRIP_FIELDS = (
-    "origin",
-    "destination",
-    "destination_airport",
-    "depart_date",
-    "age",
-    "fitness_level",
-)
 
 
 class ErrorCode(StrEnum):
@@ -58,33 +44,6 @@ class ErrorCode(StrEnum):
     CONNECTOR_NOT_CONFIGURED = "connector_not_configured"
     FORBIDDEN = "forbidden"
     AUTHENTICATION_REQUIRED = "authentication_required"
-
-
-def validate_trip_dates(depart_date: str, return_date: str | None) -> None:
-    """Shared by TripRequestCreate and the trip-update repository path, so a PATCH that only
-    changes one of the two dates is checked against the same rule as trip creation."""
-    if date.fromisoformat(depart_date) < datetime.now(ZoneInfo("America/Los_Angeles")).date():
-        raise ValueError(f"depart_date {depart_date} is in the past.")
-    if return_date is not None and date.fromisoformat(return_date) < date.fromisoformat(
-        depart_date
-    ):
-        raise ValueError(f"return_date {return_date} is before depart_date {depart_date}.")
-
-
-def _validate_iata_code(value: str, field_name: str | None) -> str:
-    if not _IATA_CODE_PATTERN.match(value):
-        raise ValueError(
-            f"{field_name} must be a 3-letter uppercase IATA code (e.g. JFK), got {value!r}"
-        )
-    return value
-
-
-def _validate_traveler_age(value: int) -> int:
-    if not MIN_TRAVELER_AGE <= value <= MAX_TRAVELER_AGE:
-        raise ValueError(
-            f"age must be between {MIN_TRAVELER_AGE} and {MAX_TRAVELER_AGE}, got {value}"
-        )
-    return value
 
 
 class ProblemDetail(BaseModel):
@@ -152,12 +111,12 @@ class TripRequestCreate(BaseModel):
     @field_validator("origin", "destination_airport")
     @classmethod
     def _check_iata(cls, value: str, info: ValidationInfo) -> str:
-        return _validate_iata_code(value, info.field_name)
+        return validate_iata_code(value, info.field_name)
 
     @field_validator("age")
     @classmethod
     def _check_age(cls, value: int) -> int:
-        return _validate_traveler_age(value)
+        return validate_traveler_age(value)
 
     @model_validator(mode="after")
     def _check_dates(self) -> "TripRequestCreate":
@@ -179,14 +138,14 @@ class TripRequestUpdate(BaseModel):
     def _check_iata(cls, value: str | None, info: ValidationInfo) -> str | None:
         if value is None:
             return value
-        return _validate_iata_code(value, info.field_name)
+        return validate_iata_code(value, info.field_name)
 
     @field_validator("age")
     @classmethod
     def _check_age(cls, value: int | None) -> int | None:
         if value is None:
             return value
-        return _validate_traveler_age(value)
+        return validate_traveler_age(value)
 
     @model_validator(mode="after")
     def _reject_nulling_required_fields(self) -> "TripRequestUpdate":
@@ -195,7 +154,7 @@ class TripRequestUpdate(BaseModel):
         Reject it at the boundary as a 422 instead of letting it 500 on the DB NOT NULL insert."""
         nulled = [
             field_name
-            for field_name in _REQUIRED_TRIP_FIELDS
+            for field_name in REQUIRED_TRIP_FIELDS
             if field_name in self.model_fields_set and getattr(self, field_name) is None
         ]
         if nulled:

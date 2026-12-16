@@ -6,7 +6,5 @@
 .pytest_cache
 .pyrefly
 .dbos
-.baml
-baml_sdk
 .agents
 .claude

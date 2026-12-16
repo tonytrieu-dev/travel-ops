@@ -145,12 +145,6 @@ def test_expired_token_is_rejected(enforced: Settings) -> None:
     assert error.value.status_code == 401
 
 
-# --- Micro-segmentation and tenant isolation ---------------------------------------------------
-
-
-# --- Continuous monitoring ---------------------------------------------------------------------
-
-
 def test_development_mode_allows_but_still_records_the_decision(unenforced: Settings) -> None:
     """Enforcement off must never silently skip the audit write, or the monitoring trail has a
     hole in dev; the recorded reason must also name the bypass honestly."""

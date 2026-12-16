@@ -15,6 +15,19 @@ from app.models import SecuritySession, User
 pytestmark = pytest.mark.no_database
 
 
+def test_booking_execute_role_check_tracks_admission_policy() -> None:
+    """The execute-time principal check derives its allowed roles from the one admission policy
+    table, so a role granted booking.execute in _ROLE_ACTIONS can never be silently rejected at
+    execution. This fails loudly if the two ever drift apart."""
+    from app.security_admission import _ROLE_ACTIONS, roles_allowed_to
+
+    for action in ("booking.execute", "booking.approve", "booking.cancel"):
+        derived = roles_allowed_to(action)
+        from_policy = {role for role, actions in _ROLE_ACTIONS.items() if action in actions}
+        assert derived == from_policy, f"{action}: {derived} != {from_policy}"
+        assert "traveler" in derived and "admin" in derived, action
+
+
 @pytest.mark.parametrize("timestamp,expected", [
     (59, "287082"), (1111111109, "081804"), (1111111111, "050471"),
     (1234567890, "005924"), (2000000000, "279037"), (20000000000, "353130"),

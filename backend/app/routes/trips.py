@@ -31,8 +31,7 @@ from app.schemas import (
     TripSnapshotOut,
 )
 from app.services.flight_search import FlightSearchService, flight_provider_name
-from app.security_admission import admit_collection_route, admit_trip_route
-from app.security_segment import enforce_api_segment
+from app.security_admission import admit_collection_route, admit_trip_route, enforce_api_segment
 
 router = APIRouter(
     prefix="/api",

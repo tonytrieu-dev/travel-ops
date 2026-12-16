@@ -26,8 +26,8 @@ from app.schemas import (
     ErrorCode,
     TripRequestCreate,
     TripRequestUpdate,
-    validate_trip_dates,
 )
+from app.trip_rules import validate_trip_dates
 
 class TripError(Exception):
     """A domain rejection carrying the client-facing code, HTTP status, and root-cause detail."""

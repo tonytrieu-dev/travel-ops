@@ -42,6 +42,21 @@ _ROLE_ACTIONS = {
 }
 
 
+def roles_allowed_to(action: str) -> frozenset[str]:
+    """Roles permitted to perform ``action``, derived from the one role policy. The booking
+    repository asks this instead of restating the set, so a role added to ``_ROLE_ACTIONS``
+    can never silently diverge from the execute-time principal check."""
+    return frozenset(role for role, actions in _ROLE_ACTIONS.items() if action in actions)
+
+
+def trip_owned_by(trip: TripRequest, owner: User | None, *, tenant_id: str, user_id: int) -> bool:
+    """The one ownership rule: a trip (and anything hanging off it, like a booking) belongs to a
+    principal when the trip's owner is in the same tenant and the trip was created by that
+    principal. Admission proves this at the request boundary and the booking repository re-checks
+    it under the execute-time row lock; both ask here so the rule can never drift between them."""
+    return owner is not None and owner.tenant_id == tenant_id and trip.user_id == user_id
+
+
 class SecurityError(Exception):
     def __init__(self, detail: str) -> None:
         self.detail = detail
@@ -141,8 +156,8 @@ async def admit_trip(
     trip = await session.get(TripRequest, trip_id)
     owner = await session.get(User, trip.user_id) if trip is not None else None
     owned = bool(
-        trip is not None and owner is not None
-        and owner.tenant_id == context.tenant_id and trip.user_id == context.user_id
+        trip is not None
+        and trip_owned_by(trip, owner, tenant_id=context.tenant_id, user_id=context.user_id)
     )
     not_found = TripError(ErrorCode.TRIP_NOT_FOUND, 404, f"No trip {trip_id}.")
     await _admit(
@@ -167,8 +182,8 @@ async def admit_booking(
     trip = await session.get(TripRequest, booking.trip_request_id) if booking is not None else None
     owner = await session.get(User, trip.user_id) if trip is not None else None
     owned = bool(
-        booking is not None and trip is not None and owner is not None
-        and owner.tenant_id == context.tenant_id and trip.user_id == context.user_id
+        booking is not None and trip is not None
+        and trip_owned_by(trip, owner, tenant_id=context.tenant_id, user_id=context.user_id)
     )
     not_found = BookingError(ErrorCode.BOOKING_NOT_FOUND, 404, f"No booking log {log_id}.")
     await _admit(
@@ -255,3 +270,28 @@ def admit_collection_route(
         return owner
 
     return dependency
+
+
+# --- API segment admission --------------------------------------------------------------------
+# Server-assigned segment check, folded in from the former security_segment module: it sits
+# downstream of admission (it raises this module's SecurityError and records through the same
+# evidence seam), so keeping it here means "is this request admitted into the API segment" is
+# decided in the same module as the rest of admission rather than in a one-function shard.
+
+
+async def enforce_api_segment(
+    request: Request,
+    context: SecurityContext = Depends(get_security_context),
+    session: AsyncSession = Depends(get_session),
+) -> SecurityContext:
+    if request.headers.get("x-source-segment") or request.headers.get("x-service-name"):
+        await record_security_event(
+            session, context, action="segment.assert", resource="api", decision="deny",
+            reason="browser cannot assert an internal source segment", request=request,
+        )
+        raise SecurityError("source segment is assigned by the server")
+    await record_security_event(
+        session, context, action="segment.assert", resource="api", decision="allow",
+        reason="authenticated request entered from web segment", request=request,
+    )
+    return context

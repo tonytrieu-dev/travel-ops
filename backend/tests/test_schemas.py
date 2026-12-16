@@ -17,7 +17,7 @@ def test_trip_departure_uses_demo_business_timezone() -> None:
             assert timezone == ZoneInfo("America/Los_Angeles")
             return datetime(2000, 1, 1, 23, 30, tzinfo=timezone)
 
-    with patch("app.schemas.datetime", FrozenDateTime):
+    with patch("app.trip_rules.datetime", FrozenDateTime):
         TripRequestCreate(
             origin="SFO",
             destination="Paris",

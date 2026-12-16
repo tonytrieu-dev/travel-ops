@@ -73,13 +73,6 @@ def _bound_context(caller_name: str) -> _ExecutionContext:
     return context
 
 
-def current_trip(caller_name: str) -> tuple[AsyncSession, int]:
-    """Exposed so a tool can query the trip's own data without threading session/trip_id
-    through the execution context."""
-    context = _bound_context(caller_name)
-    return context.session, context.trip_request_id
-
-
 async def record_event(
     kind: ExecutionEventKind,
     name: str,
